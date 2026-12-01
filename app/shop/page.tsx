@@ -12,6 +12,7 @@ export default async function ShopPage({
 }) {
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
+  if (profile.role === "assembly") redirect("/drawings");
 
   const supabase = createClient();
   const [{ data: lines }, { data: projects }] = await Promise.all([
@@ -60,14 +61,30 @@ export default async function ShopPage({
     completedWallQuery = completedWallQuery.eq("project_id", activeProjectId);
   }
 
-  const [{ data: walls }, { data: completedWalls }] = await Promise.all([
-    wallQuery,
+  // Keep the full queue available so a bundle past the default API limit remains selectable.
+  async function loadQueue() {
+    const size = 500;
+    const first = await wallQuery.range(0, size - 1);
+    if (first.error || !first.data) return first;
+    const walls = [...first.data];
+    let count = first.data.length;
+    while (count === size) {
+      const next = await wallQuery.range(walls.length, walls.length + size - 1);
+      if (next.error || !next.data) return next;
+      walls.push(...next.data);
+      count = next.data.length;
+    }
+    return { data: walls, error: null };
+  }
+  const [{ data: walls, error }, { data: completedWalls }] = await Promise.all([
+    loadQueue(),
     completedWallQuery,
   ]);
 
   return (
     <AppShell profile={profile}>
-      <ShopQueue
+      {error ? <p role="alert">The production queue could not load. Refresh to try again.</p> : <ShopQueue
+        key={activeLineId + "|" + activeProjectId}
         profile={profile}
         lines={lines ?? []}
         projects={projects ?? []}
@@ -75,7 +92,7 @@ export default async function ShopPage({
         activeProjectId={activeProjectId}
         walls={sortProductionWalls(walls ?? [])}
         lastCompletedWall={completedWalls?.[0] ?? null}
-      />
+      />}
     </AppShell>
   );
 }

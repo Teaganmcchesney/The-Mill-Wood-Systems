@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -90,7 +90,12 @@ export function ShopQueue({
       window.removeEventListener("focus", refresh);
     };
   }, [router]);
-  const [selection, setSelection] = useState<{ project: string; level: string; bundle?: string } | null>(null);
+  const [selection, setSelection] = useState<{ project: string; level: string; unbundled?: boolean } | null>(null);
+  const [savingBundle, setSavingBundle] = useState(false);
+  const [refreshingBundle, startBundleRefresh] = useTransition();
+  const [bundleError, setBundleError] = useState("");
+  const switchingBundle = savingBundle || refreshingBundle;
+  const canSelectBundle = profile.role !== "shop_user" || profile.production_line_id === activeLineId;
   const levelOptions = Array.from(new Map(walls.map((wall) => [
     JSON.stringify([wall.project_id, wall.level]), wall,
   ])).entries());
@@ -105,16 +110,36 @@ export function ShopQueue({
     const bundle = wallBundle(wall);
     return bundle ? [[bundle.id, bundle] as const] : [];
   })).values());
-  const selectedBundle = selectedLevel && bundles.find((bundle) => bundle.id === selection?.bundle);
-  const activeBundle = selectedLevel && selection?.bundle === "" && levelWalls.some((wall) => !wallBundle(wall))
+  const activeBundle = selectedLevel && selection?.unbundled && levelWalls.some((wall) => !wallBundle(wall))
     ? null
-    : selectedBundle || (levelWalls[0] && wallBundle(levelWalls[0]));
+    : levelWalls[0] && wallBundle(levelWalls[0]);
   const queue = levelWalls.filter((wall) => wallBundle(wall)?.id === activeBundle?.id);
   const activeWall = queue[0] ?? null;
   const nextWalls = queue.slice(1, 6);
   const activeProject = projects.find(
     (project) => project.id === activeProjectId,
   );
+
+  async function selectBundle(bundleId: string) {
+    if (switchingBundle || !canSelectBundle) return;
+    setSavingBundle(true);
+    setBundleError("");
+    try {
+      const { error } = await createClient().from("active_production_bundles").upsert(
+        { production_line_id: activeLineId, bundle_id: bundleId },
+        { onConflict: "production_line_id" },
+      );
+      if (error) throw error;
+      startBundleRefresh(() => {
+        setSelection(null);
+        router.refresh();
+      });
+    } catch {
+      setBundleError("Could not switch bundles. Refresh the queue and try again.");
+    } finally {
+      setSavingBundle(false);
+    }
+  }
 
   return (
     <div className="grid gap-6">
@@ -206,6 +231,7 @@ export function ShopQueue({
               <select
                 className="touch-target rounded-md border border-slate-300 bg-white px-3 text-lg"
                 value={levelKey}
+                disabled={switchingBundle}
                 onChange={(event) => {
                   const wall = levelOptions.find(([key]) => key === event.target.value)?.[1];
                   if (wall) setSelection({ project: wall.project_id, level: wall.level });
@@ -224,25 +250,28 @@ export function ShopQueue({
                   <button
                     key={bundle.id}
                     type="button"
+                    disabled={switchingBundle || !canSelectBundle}
                     aria-pressed={bundle.id === activeBundle?.id}
-                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black ${bundle.id === activeBundle?.id ? "bg-ink text-white" : "bg-white text-ink"}`}
-                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, bundle: bundle.id })}
+                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black disabled:opacity-60 ${bundle.id === activeBundle?.id ? "bg-ink text-white" : "bg-white text-ink"}`}
+                    onClick={() => void selectBundle(bundle.id)}
                   >
                     {bundle.bundle_id}
                   </button>
                 ))}
                 {levelWalls.some((wall) => !wallBundle(wall)) && (
-                  <button type="button" aria-pressed={!activeBundle}
+                  <button type="button" aria-pressed={!activeBundle} disabled={switchingBundle}
                     className={`touch-target rounded-md border px-5 py-3 text-xl font-black ${!activeBundle ? "bg-ink text-white" : "bg-white text-ink"}`}
-                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, bundle: "" })}
+                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, unbundled: true })}
                   >
                     Unbundled
                   </button>
                 )}
               </div>
             )}
+            {bundles.length > 0 && !canSelectBundle ? <p className="font-bold text-steel">Switch bundles from your assigned production line.</p> : null}
+            {bundleError ? <p role="alert" className="font-bold text-red-700">{bundleError}</p> : null}
           </section>
-          <ActiveWall
+          {switchingBundle ? <p role="status" className="p-4 text-xl font-bold">Switching bundle...</p> : <ActiveWall
             key={activeWall.id}
             wall={activeWall}
             profile={profile}
@@ -250,7 +279,7 @@ export function ShopQueue({
             activeProjectId={activeProjectId}
             lastCompletedWall={lastCompletedWall}
             onBundleDeferred={() => setSelection(null)}
-          />
+          />}
           {nextWalls.length ? (
             <section className="rounded-md bg-white p-5 shadow-touch">
               <h2 className="text-2xl font-black text-ink">Coming up next</h2>

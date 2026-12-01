@@ -1,4 +1,3 @@
-import { sortProductionWalls } from "@/lib/production-queue";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { ShopQueue } from "@/components/ShopQueue";
@@ -90,7 +89,7 @@ export default async function ShopPage({
         projects={projects ?? []}
         activeLineId={activeLineId}
         activeProjectId={activeProjectId}
-        walls={sortProductionWalls(walls ?? [])}
+        walls={walls ?? []}
         lastCompletedWall={completedWalls?.[0] ?? null}
       />}
     </AppShell>

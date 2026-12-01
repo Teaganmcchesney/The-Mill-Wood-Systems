@@ -182,6 +182,46 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
       db.query("select move_production_bundle($1,$2)", [id(6), id(1)]),
       /permission denied/i,
     );
+
+    await db.exec(`reset role;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$ select coalesce(nullif(current_setting('app.jwt', true), ''), '{}')::jsonb $$;
+      create table public.production_lines(id uuid primary key);
+      insert into public.production_lines values ('${id(9001)}'), ('${id(9002)}');
+      create table public.profiles(id uuid primary key, production_line_id uuid);
+      insert into public.profiles values ('${id(101)}', '${id(9001)}');
+      grant select on public.profiles to authenticated;
+      update wall_panels set project_id='${id(201)}' where id in ('${id(11)}','${id(12)}');`);
+    await db.exec(readFileSync(new URL(
+      "../supabase/migrations/20261201172429_shop_yard_active_bundle.sql", import.meta.url,
+    ), "utf8"));
+
+    const pages = async (line, project = null) =>
+      (await db.query("select page from production_queue($1,$2)", [line, project]))
+        .rows.map((row) => row.page);
+    const pick = (line, bundle) => db.query(
+      "insert into active_production_bundles values ($1,$2) on conflict (production_line_id) do update set bundle_id=excluded.bundle_id",
+      [line, bundle],
+    );
+    await db.exec(`select set_config('app.user','${id(101)}',false);set role authenticated;`);
+    const originalOtherLine = await pages(id(9002));
+    assert.notEqual((await pages(id(9001)))[0], 60);
+    await pick(id(9001), id(6));
+    assert.deepEqual((await pages(id(9001))).slice(0, 2), [60, 62]);
+    assert.deepEqual(await pages(id(9002)), originalOtherLine);
+    assert.deepEqual(await pages(id(9001), id(201)), [1, 2]);
+    await assert.rejects(pick(id(9002), id(6)), /row-level security/i);
+    await assert.rejects(pick(id(9001), id(2)), /row-level security/i);
+    await db.exec(`select set_config('app.jwt','{"app_metadata":{"app_access":"assembly"}}',false);`);
+    await assert.rejects(pick(id(9001), id(1)), /row-level security/i);
+    await db.exec(`reset role;select set_config('app.jwt','{}',false);
+      update wall_panels set status='complete' where id in ('${id(60)}','${id(62)}');
+      set role authenticated;`);
+    assert.notEqual((await pages(id(9001)))[0], 60);
+    await db.exec(`reset role;update wall_panels set status='queued' where id='${id(60)}';
+      select set_config('app.user','${id(100)}',false);set role authenticated;`);
+    await db.query("select move_production_bundle($1,null)", [id(6)]);
+    assert.notEqual((await pages(id(9001)))[0], 60);
   } finally {
     await db.close();
   }

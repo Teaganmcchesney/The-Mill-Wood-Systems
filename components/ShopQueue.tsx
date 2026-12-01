@@ -90,8 +90,28 @@ export function ShopQueue({
       window.removeEventListener("focus", refresh);
     };
   }, [router]);
-  const activeWall = walls[0] ?? null;
-  const nextWalls = walls.slice(1, 6);
+  const [selection, setSelection] = useState<{ project: string; level: string; bundle?: string } | null>(null);
+  const levelOptions = Array.from(new Map(walls.map((wall) => [
+    JSON.stringify([wall.project_id, wall.level]), wall,
+  ])).entries());
+  const selectedLevel = selection && levelOptions.find(([, wall]) =>
+    wall.project_id === selection.project && wall.level === selection.level
+  )?.[0];
+  const levelKey = selectedLevel || levelOptions[0]?.[0];
+  const levelWalls = walls.filter((wall) =>
+    JSON.stringify([wall.project_id, wall.level]) === levelKey
+  );
+  const bundles = Array.from(new Map(levelWalls.flatMap((wall) => {
+    const bundle = wallBundle(wall);
+    return bundle ? [[bundle.id, bundle] as const] : [];
+  })).values());
+  const selectedBundle = selectedLevel && bundles.find((bundle) => bundle.id === selection?.bundle);
+  const activeBundle = selectedLevel && selection?.bundle === "" && levelWalls.some((wall) => !wallBundle(wall))
+    ? null
+    : selectedBundle || (levelWalls[0] && wallBundle(levelWalls[0]));
+  const queue = levelWalls.filter((wall) => wallBundle(wall)?.id === activeBundle?.id);
+  const activeWall = queue[0] ?? null;
+  const nextWalls = queue.slice(1, 6);
   const activeProject = projects.find(
     (project) => project.id === activeProjectId,
   );
@@ -101,7 +121,7 @@ export function ShopQueue({
       <div className="grid gap-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Link
+            {profile.role !== "shop_user" && <Link
               target="_blank"
               rel="noreferrer"
               href={
@@ -113,7 +133,7 @@ export function ShopQueue({
               className="touch-target inline-flex items-center text-lg font-bold text-steel underline"
             >
               Open stacking display
-            </Link>
+            </Link>}
             <p className="text-lg font-bold text-steel">Production queue</p>
             <h1 className="text-4xl font-black text-ink">
               Current wall drawing
@@ -180,12 +200,56 @@ export function ShopQueue({
 
       {activeWall ? (
         <>
+          <section aria-label="Production bundle" className="grid gap-3">
+            <label className="flex flex-wrap items-center gap-3 font-bold text-ink">
+              Level
+              <select
+                className="touch-target rounded-md border border-slate-300 bg-white px-3 text-lg"
+                value={levelKey}
+                onChange={(event) => {
+                  const wall = levelOptions.find(([key]) => key === event.target.value)?.[1];
+                  if (wall) setSelection({ project: wall.project_id, level: wall.level });
+                }}
+              >
+                {levelOptions.map(([key, wall]) => (
+                  <option key={key} value={key}>
+                    {firstJoined(wall.projects)?.code} / {wall.level}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {bundles.length > 0 && (
+              <div className="flex flex-wrap gap-2" aria-label="Bundles on this level">
+                {bundles.map((bundle) => (
+                  <button
+                    key={bundle.id}
+                    type="button"
+                    aria-pressed={bundle.id === activeBundle?.id}
+                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black ${bundle.id === activeBundle?.id ? "bg-ink text-white" : "bg-white text-ink"}`}
+                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, bundle: bundle.id })}
+                  >
+                    {bundle.bundle_id}
+                  </button>
+                ))}
+                {levelWalls.some((wall) => !wallBundle(wall)) && (
+                  <button type="button" aria-pressed={!activeBundle}
+                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black ${!activeBundle ? "bg-ink text-white" : "bg-white text-ink"}`}
+                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, bundle: "" })}
+                  >
+                    Unbundled
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
           <ActiveWall
+            key={activeWall.id}
             wall={activeWall}
             profile={profile}
-            remainingCount={walls.length}
+            remainingCount={queue.length}
             activeProjectId={activeProjectId}
             lastCompletedWall={lastCompletedWall}
+            onBundleDeferred={() => setSelection(null)}
           />
           {nextWalls.length ? (
             <section className="rounded-md bg-white p-5 shadow-touch">
@@ -237,12 +301,14 @@ function ActiveWall({
   remainingCount,
   activeProjectId,
   lastCompletedWall,
+  onBundleDeferred,
 }: {
   wall: QueueWall;
   profile: Profile;
   remainingCount: number;
   activeProjectId: string;
   lastCompletedWall: QueueWall | null;
+  onBundleDeferred: () => void;
 }) {
   const router = useRouter();
   const x = useMotionValue(0);
@@ -323,6 +389,7 @@ function ActiveWall({
         return;
       }
       setBusy(false);
+      onBundleDeferred();
       router.refresh();
       return;
     }

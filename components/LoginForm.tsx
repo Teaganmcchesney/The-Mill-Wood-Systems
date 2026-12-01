@@ -43,7 +43,9 @@ export function LoginForm() {
           return;
         }
 
-        router.push(profile.role === "shop_user" ? "/shop" : "/admin");
+        router.push(profile.role === "shop_user"
+          ? data.user.app_metadata?.app_access === "assembly" ? "/drawings" : "/shop"
+          : "/admin");
         router.refresh();
       }}
     >

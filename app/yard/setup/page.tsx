@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase-server";
 export default async function YardSetup() {
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
+  if (profile.role === "assembly") redirect("/drawings");
+  if (profile.role === "shop_user") redirect("/shop");
   const supabase = createClient();
   const [{ data: bundles, error }, { data: walls }] = await Promise.all([
     supabase
@@ -40,7 +42,7 @@ export default async function YardSetup() {
         ) : (
           <BundleOutlineSetup
             bundles={bundles ?? []}
-            manager={profile.role !== "shop_user"}
+            manager
           />
         )}
         <YardBoard walls={walls ?? []} />
@@ -48,3 +50,4 @@ export default async function YardSetup() {
     </AppShell>
   );
 }
+

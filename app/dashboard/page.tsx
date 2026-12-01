@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase-server";
 export default async function DashboardPage() {
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
+  if (profile.role === "assembly") redirect("/drawings");
+  if (profile.role === "shop_user") redirect("/shop");
 
   const supabase = createClient();
   const monthStart = startOfMonthIso();

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase-server";
+import type { Profile } from "@/lib/types";
 
 export async function getSessionWithProfile() {
   const supabase = createClient();
@@ -14,7 +15,12 @@ export async function getSessionWithProfile() {
     .eq("id", user.id)
     .single();
 
-  return { user, profile };
+  return {
+    user,
+    profile: profile
+      ? { ...profile, role: profile.role === "shop_user" && user.app_metadata?.app_access === "assembly" ? "assembly" : profile.role } as Profile
+      : null,
+  };
 }
 
 export async function getReferenceData() {

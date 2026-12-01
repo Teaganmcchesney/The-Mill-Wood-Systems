@@ -1,4 +1,4 @@
-export type Role = "admin" | "supervisor" | "shop_user";
+export type Role = "admin" | "supervisor" | "shop_user" | "assembly";
 export type WallStatus = "queued" | "in_progress" | "complete";
 
 export type Profile = {

@@ -14,6 +14,13 @@ export default async function ShopPage({
   if (profile.role === "assembly") redirect("/drawings");
 
   const supabase = createClient();
+  let shiftId: string | null = null;
+  if (profile.can_operate_both_lines) {
+    const shift = await supabase.rpc("current_station_shift");
+    if (shift.error) return <AppShell profile={profile}><p role="alert">Your shift could not load. Refresh to try again.</p></AppShell>;
+    if (!shift.data) redirect("/shop/shift");
+    shiftId = shift.data;
+  }
   const [{ data: lines }, { data: projects }] = await Promise.all([
     supabase.from("production_lines").select("*").order("sort_order"),
     supabase.from("projects").select("*").order("code"),
@@ -75,12 +82,15 @@ export default async function ShopPage({
     }
     return { data: walls, error: null };
   }
-  const [{ data: walls, error }, { data: completedWalls }, stationResult] = await Promise.all([
+  const [{ data: walls, error }, { data: completedWalls }, stationResult, { data: activeShift }] = await Promise.all([
     loadQueue(),
     completedWallQuery,
     profile.can_operate_both_lines
       ? supabase.from("active_station_bundles").select("operator_id, production_line_id, bundle_id")
       : Promise.resolve({ data: [], error: null }),
+    shiftId
+      ? supabase.from("station_shifts").select("shift_name, work_date").eq("id", shiftId).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   return (
@@ -94,6 +104,7 @@ export default async function ShopPage({
         activeProjectId={activeProjectId}
         walls={walls ?? []}
         stations={stationResult.data ?? []}
+        activeShift={activeShift}
         lastCompletedWall={completedWalls?.[0] ?? null}
       />}
     </AppShell>

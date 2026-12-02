@@ -12,7 +12,7 @@ function first<T>(value: T | T[] | null) {
 export default async function DrawingsPage({ searchParams }: { searchParams: { wall?: string } }) {
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
-  if (profile.role === "shop_user") redirect("/shop");
+  if (profile.role === "shop_user" && !profile.can_operate_both_lines) redirect("/shop");
 
   const supabase = createClient();
   const query = supabase.from("wall_panels")

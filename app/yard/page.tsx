@@ -12,7 +12,7 @@ export default async function YardPage({
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
   if (profile.role === "assembly") redirect("/drawings");
-  if (profile.role === "shop_user") redirect("/shop");
+  if (profile.role === "shop_user" && !profile.can_operate_both_lines) redirect("/shop");
   const supabase = createClient();
   const [{ data: lines }, { data: projects }] = await Promise.all([
     supabase
@@ -86,7 +86,7 @@ export default async function YardPage({
               ? (heads[0] ?? null)
               : null) as QueueHead | null
           }
-          manager
+          manager={profile.role !== "shop_user"}
         />
       )}
     </AppShell>

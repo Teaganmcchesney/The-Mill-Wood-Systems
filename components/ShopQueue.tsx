@@ -70,6 +70,7 @@ export function ShopQueue({
   activeProjectId,
   walls,
   stations,
+  activeShift,
   lastCompletedWall,
 }: {
   profile: Profile;
@@ -79,6 +80,7 @@ export function ShopQueue({
   activeProjectId: string;
   walls: QueueWall[];
   stations: StationBundle[];
+  activeShift: { shift_name: string; work_date: string } | null;
   lastCompletedWall: QueueWall | null;
 }) {
   const router = useRouter();
@@ -181,6 +183,7 @@ export function ShopQueue({
               Open stacking display
             </Link>}
             <p className="text-lg font-bold text-steel">Production queue</p>
+            {activeShift && <p className="text-lg font-bold text-steel">{profile.full_name} / {activeShift.shift_name} shift / {activeShift.work_date}</p>}
             <h1 className="text-4xl font-black text-ink">
               Current wall drawing
             </h1>

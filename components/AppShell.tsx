@@ -5,6 +5,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 
 export function AppShell({ profile, children, wide = false }: { profile: Profile | null; children: React.ReactNode; wide?: boolean }) {
   const canManage = profile?.role === "admin" || profile?.role === "supervisor";
+  const canUseWorkTabs = canManage || profile?.can_operate_both_lines;
   const home = profile?.role === "assembly" ? "/drawings" : profile?.role === "shop_user" ? "/shop" : "/manpower";
 
   return (
@@ -19,26 +20,28 @@ export function AppShell({ profile, children, wide = false }: { profile: Profile
             </span>
           </Link>
           <nav className="flex items-center gap-2 overflow-x-auto">
-            {canManage && <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/manpower">
+            {canUseWorkTabs && <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/manpower">
               <Users size={24} /> Manpower
             </Link>}
             {profile?.role !== "assembly" && <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/shop">
               <Factory size={24} /> Shop
             </Link>}
-            {profile?.role !== "shop_user" && <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/drawings">
+            {(canUseWorkTabs || profile?.role === "assembly") && <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/drawings">
               <FileSearch size={24} /> Drawings
             </Link>}
-            {canManage && <>
+            {canUseWorkTabs && <>
             <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/yard">
               <Warehouse size={24} /> Yard
             </Link>
             <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/dashboard">
               <BarChart3 size={24} /> Dashboard
             </Link>
+            </>}
+            {canManage &&
               <Link className="touch-target inline-flex items-center gap-2 rounded-md px-4 py-3 text-lg font-bold text-ink hover:bg-slate-100" href="/admin">
                 <ClipboardList size={24} /> Admin
               </Link>
-            </>}
+            }
             <SignOutButton>
               <LogOut size={22} /> Sign out
             </SignOutButton>

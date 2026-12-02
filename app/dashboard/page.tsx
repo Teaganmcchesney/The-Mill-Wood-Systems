@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { DashboardCharts } from "@/components/DashboardCharts";
 import { getSessionWithProfile } from "@/lib/data";
@@ -8,7 +9,7 @@ export default async function DashboardPage() {
   const { profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
   if (profile.role === "assembly") redirect("/drawings");
-  if (profile.role === "shop_user") redirect("/shop");
+  if (profile.role === "shop_user" && !profile.can_operate_both_lines) redirect("/shop");
 
   const supabase = createClient();
   const monthStart = startOfMonthIso();
@@ -25,6 +26,9 @@ export default async function DashboardPage() {
 
   return (
     <AppShell profile={profile}>
+      <Link href="/dashboard/shifts" className="touch-target mb-4 inline-flex items-center rounded-md bg-ink px-5 text-lg font-bold text-white">
+        Shift history
+      </Link>
       <DashboardCharts completions={completions ?? []} walls={walls ?? []} lines={lines ?? []} shiftManpower={shiftManpower ?? []} />
     </AppShell>
   );

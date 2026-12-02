@@ -280,6 +280,37 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
     await assert.rejects(complete(id(11), id(102)), /select this bundle/i);
     await complete(id(60), id(102));
     assert.equal((await pages(id(9001))).includes(60), false);
+
+    await db.exec(`reset role;
+      create table projects(id uuid primary key, code text, name text);
+      insert into projects values ('${id(200)}', 'R-200', 'Rohit Test'), ('${id(201)}', 'R-201', 'Rohit Next');
+      alter table completion_logs add column id uuid default gen_random_uuid(),
+        add column completed_at timestamptz not null default now(),
+        add constraint completion_logs_wall_panel_id_fkey foreign key(wall_panel_id) references wall_panels(id) on delete cascade;`);
+    await db.exec(readFileSync(new URL("../supabase/migrations/20261202165803_station_shift_history.sql", import.meta.url), "utf8"));
+    await becomeOperator(id(101));
+    const setSession = (session) => db.query("select set_config('app.jwt',$1,false)", [
+      JSON.stringify({ session_id: session, app_metadata: { app_access: "line_operator" } }),
+    ]);
+    await setSession(id(401));
+    const start = (shift) => db.query(
+      "select start_station_shift((now() at time zone 'America/Edmonton')::date - 1, $1) as id", [shift],
+    ).then((result) => result.rows[0].id);
+    const night = await start("Night");
+    assert.equal(await start("Day"), night);
+    await complete(id(11), id(101));
+    await db.exec("reset role");
+    await db.query("delete from bundle_panels where wall_panel_id=$1", [id(11)]);
+    await db.query("delete from wall_panels where id=$1", [id(11)]);
+    assert.deepEqual((await db.query(
+      "select c.project_code, c.project_name, s.shift_name, c.wall_panel_id from completion_logs c join station_shifts s on s.id=c.station_shift_id",
+    )).rows, [{ project_code: "R-201", project_name: "Rohit Next", shift_name: "Night", wall_panel_id: null }]);
+    await becomeOperator(id(101));
+    await setSession(id(402));
+    assert.equal(await start("Night"), night);
+    assert.notEqual(await db.query(
+      "select current_station_shift() as id",
+    ).then((result) => result.rows[0].id), null);
   } finally {
     await db.close();
   }

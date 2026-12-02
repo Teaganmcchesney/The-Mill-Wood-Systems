@@ -75,14 +75,17 @@ export default async function ShopPage({
     }
     return { data: walls, error: null };
   }
-  const [{ data: walls, error }, { data: completedWalls }] = await Promise.all([
+  const [{ data: walls, error }, { data: completedWalls }, stationResult] = await Promise.all([
     loadQueue(),
     completedWallQuery,
+    profile.can_operate_both_lines
+      ? supabase.from("active_station_bundles").select("operator_id, production_line_id, bundle_id")
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   return (
     <AppShell profile={profile}>
-      {error ? <p role="alert">The production queue could not load. Refresh to try again.</p> : <ShopQueue
+      {error || stationResult.error ? <p role="alert">The production queue could not load. Refresh to try again.</p> : <ShopQueue
         key={activeLineId + "|" + activeProjectId}
         profile={profile}
         lines={lines ?? []}
@@ -90,6 +93,7 @@ export default async function ShopPage({
         activeLineId={activeLineId}
         activeProjectId={activeProjectId}
         walls={walls ?? []}
+        stations={stationResult.data ?? []}
         lastCompletedWall={completedWalls?.[0] ?? null}
       />}
     </AppShell>

@@ -253,6 +253,33 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
     assert.deepEqual((await db.query("select production_line_id, completed_by from completion_logs")).rows, [
       { production_line_id: id(9002), completed_by: id(101) },
     ]);
+
+    await db.exec(`insert into profiles values ('${id(102)}', '${id(9002)}', 'shop_user');`);
+    await db.exec(readFileSync(new URL("../supabase/migrations/20261202165143_active_station_bundles.sql", import.meta.url), "utf8"));
+    const becomeOperator = async (user) => {
+      await db.exec("reset role");
+      await db.query("select set_config('app.user',$1,false), set_config('app.jwt',$2,false)", [
+        user, JSON.stringify({ app_metadata: { app_access: "line_operator" } }),
+      ]);
+      await db.exec("set role authenticated");
+    };
+    const choose = (operator, bundle) => db.query(
+      "insert into active_station_bundles values ($1,$2,$3) on conflict (operator_id) do update set production_line_id=excluded.production_line_id, bundle_id=excluded.bundle_id",
+      [operator, id(9001), bundle],
+    );
+    await becomeOperator(id(101));
+    await choose(id(101), id(1));
+    await becomeOperator(id(102));
+    await assert.rejects(choose(id(102), id(1)), /duplicate key/i);
+    await assert.rejects(choose(id(101), id(6)), /row-level security/i);
+    await choose(id(102), id(6));
+    assert.deepEqual((await db.query("select operator_id, bundle_id from active_station_bundles order by operator_id")).rows, [
+      { operator_id: id(101), bundle_id: id(1) },
+      { operator_id: id(102), bundle_id: id(6) },
+    ]);
+    await assert.rejects(complete(id(11), id(102)), /select this bundle/i);
+    await complete(id(60), id(102));
+    assert.equal((await pages(id(9001))).includes(60), false);
   } finally {
     await db.close();
   }

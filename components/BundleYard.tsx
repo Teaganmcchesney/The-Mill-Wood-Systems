@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BundleSchedule } from "@/components/BundleSchedule";
 import { BundleOutline } from "@/components/BundleOutline";
+import type { StationBundle } from "@/lib/active-stations";
 import {
   activeBundle,
   orderedCompleted,
   productionComplete,
+  stationBundleWork,
   type BundleDrawing,
   type QueueHead,
 } from "@/lib/yard-display";
@@ -17,7 +19,8 @@ export function BundleYard({
   bundles,
   lines,
   projects,
-  activeLine,
+  stationFilter,
+  stations,
   activeProject,
   head,
   manager,
@@ -25,7 +28,8 @@ export function BundleYard({
   bundles: BundleDrawing[];
   lines: Option[];
   projects: Option[];
-  activeLine: string;
+  stationFilter: string;
+  stations: (StationBundle & { name: string })[];
   activeProject: string;
   head: QueueHead | null;
   manager: boolean;
@@ -48,6 +52,11 @@ export function BundleYard({
   }, []);
   const current = activeBundle(bundles, head),
     completed = orderedCompleted(bundles);
+  const activeStations = stations.flatMap((station) => {
+    if (stationFilter !== "all" && stationFilter !== station.production_line_id) return [];
+    const work = stationBundleWork(bundles, station);
+    return work ? [{ station, ...work }] : [];
+  }).sort((a, b) => a.station.name.localeCompare(b.station.name, undefined, { numeric: true }));
   const opened = bundles.find((b) => b.id === selected);
   useEffect(() => {
     const refresh = () => {
@@ -100,19 +109,20 @@ export function BundleYard({
             Yard · stacking display
           </p>
           <h1 className="text-3xl font-black">
-            {lines.find((l) => l.id === activeLine)?.name ?? "Production line"}
+            {stationFilter === "all" ? "Under Construction" : lines.find((line) => line.id === stationFilter)?.name ?? "Production queue"}
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <label className="grid gap-1 text-sm font-bold">
-            Line
+            Queue
             <select
               aria-label="Production line"
               disabled={pending}
-              value={activeLine}
+              value={stationFilter}
               onChange={(e) => filter(e.target.value, activeProject)}
               className="touch-target rounded border border-slate-300 px-3"
             >
+              <option value="all">All queues</option>
               {lines.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -126,7 +136,7 @@ export function BundleYard({
               aria-label="Job"
               disabled={pending}
               value={activeProject}
-              onChange={(e) => filter(activeLine, e.target.value)}
+              onChange={(e) => filter(stationFilter, e.target.value)}
               className="touch-target rounded border border-slate-300 px-3"
             >
               <option value="all">All jobs</option>
@@ -153,58 +163,82 @@ export function BundleYard({
           </button>
         </div>
       </header>
-      <article className="grid min-h-0 grid-rows-[auto_1fr] overflow-hidden rounded-lg border border-orange-500/40 bg-[#090807] p-4">
-        {current ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className={activeStations.length > 1 ? "grid min-w-0 gap-4 lg:grid-cols-2" : "grid min-w-0"}>
+        {activeStations.length > 0 ? activeStations.map(({ station, bundle, wall }) => (
+          <article key={station.operator_id} className="grid min-w-0 grid-rows-[auto_1fr] rounded-lg border border-orange-500/40 bg-[#090807] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-sm font-bold uppercase text-steel">
-                  {current.projects?.code} · {current.level}
-                </p>
-                <h2 className="text-5xl font-black text-[#f97316]">
-                  {current.bundle_id}
-                </h2>
+                <p className="text-xl font-black">{station.name} / {lines.find((line) => line.id === station.production_line_id)?.name}</p>
+                <p className="text-sm font-bold uppercase text-steel">{bundle.projects?.code} / {bundle.level}</p>
+                <h2 className="break-words text-4xl font-black text-[#f97316]">{bundle.bundle_id}</h2>
               </div>
-              <div className="text-right">
-                <p className="text-2xl font-black">
-                  {
-                    current.bundle_panels.filter(
-                      (p) => p.wall_panels?.status === "complete",
-                    ).length
-                  }{" "}
-                  / {current.expected_count} complete
-                </p>
+              <div>
+                <p className="text-lg font-black">Under Construction</p>
+                <p className="text-lg font-bold text-steel">Current wall {wall.wall_id}</p>
                 <p className="text-lg font-bold text-steel">
-                  Current wall {head?.wall_id}
+                  {bundle.bundle_panels.filter((panel) => panel.wall_panels?.status === "complete").length} / {bundle.expected_count} complete
                 </p>
               </div>
             </div>
-            <div className="min-h-[50vh]">
-              <BundleOutline
-                key={current.id}
-                bundle={current}
-                currentWallId={head?.id}
-              />
+            <div className="min-h-[45vh]">
+              <BundleOutline key={bundle.id} bundle={bundle} currentWallId={wall.id} />
             </div>
-          </>
-        ) : (
-          <div className="grid min-h-[55vh] place-content-center gap-3 text-center">
-            <h2 className="text-4xl font-black">
-              {head
-                ? "Current wall has no bundle layout"
-                : "No walls waiting on this line"}
-            </h2>
-            <p className="text-xl text-steel">
-              {head
-                ? "Wall " + head.wall_id + " needs a bundle assignment."
-                : "Completed bundles are listed below."}
-            </p>
-          </div>
+          </article>
+        )) : (
+        <article className="grid min-h-0 grid-rows-[auto_1fr] overflow-hidden rounded-lg border border-orange-500/40 bg-[#090807] p-4">
+          {current ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold uppercase text-steel">
+                    {current.projects?.code} · {current.level}
+                  </p>
+                  <h2 className="text-5xl font-black text-[#f97316]">
+                    {current.bundle_id}
+                  </h2>
+                </div>
+                <div className="text-right">
+                  <p className="text-2xl font-black">
+                    {
+                      current.bundle_panels.filter(
+                        (p) => p.wall_panels?.status === "complete",
+                      ).length
+                    }{" "}
+                    / {current.expected_count} complete
+                  </p>
+                  <p className="text-lg font-bold text-steel">
+                    Current wall {head?.wall_id}
+                  </p>
+                </div>
+              </div>
+              <div className="min-h-[50vh]">
+                <BundleOutline
+                  key={current.id}
+                  bundle={current}
+                  currentWallId={head?.id}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="grid min-h-[55vh] place-content-center gap-3 text-center">
+              <h2 className="text-4xl font-black">
+                {head
+                  ? "Current wall has no bundle layout"
+                  : "No walls waiting on this line"}
+              </h2>
+              <p className="text-xl text-steel">
+                {head
+                  ? "Wall " + head.wall_id + " needs a bundle assignment."
+                  : "Completed bundles are listed below."}
+              </p>
+            </div>
+          )}
+        </article>
         )}
-      </article>
+      </div>
       <BundleSchedule
         bundles={bundles}
-        currentId={current?.id}
+        currentIds={activeStations.length ? activeStations.map(({ bundle }) => bundle.id) : current ? [current.id] : []}
         manager={manager}
       />
       <footer className="grid gap-2">

@@ -1,4 +1,5 @@
 import { validOutline, type Point } from "./package-parser";
+import type { StationBundle } from "./active-stations";
 export type BundleMember = {
   id: string;
   outline: Point[];
@@ -59,6 +60,16 @@ export function activeBundle(bundles: BundleDrawing[], head: QueueHead | null) {
           b.bundle_panels.some((p) => p.wall_panels?.id === head.id),
       ) ?? null)
     : null;
+}
+
+export function stationBundleWork(bundles: BundleDrawing[], station: StationBundle) {
+  const bundle = bundles.find((item) => item.id === station.bundle_id);
+  if (!bundle) return null;
+  const [wall] = bundle.bundle_panels
+    .flatMap(({ wall_panels }) => wall_panels && wall_panels.status !== "complete"
+      && wall_panels.production_line_id === station.production_line_id ? [wall_panels] : [])
+    .sort((a, b) => (a.pdf_pages?.page_number ?? a.sort_order) - (b.pdf_pages?.page_number ?? b.sort_order) || a.id.localeCompare(b.id));
+  return wall ? { bundle, wall } : null;
 }
 export function orderedCompleted(bundles: BundleDrawing[]) {
   return bundles.filter(productionComplete).sort(

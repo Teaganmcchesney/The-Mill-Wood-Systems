@@ -10,11 +10,11 @@ import {
 import { BundleOutline } from "@/components/BundleOutline";
 export function BundleSchedule({
   bundles,
-  currentId,
+  currentIds,
   manager,
 }: {
   bundles: BundleDrawing[];
-  currentId?: string;
+  currentIds: string[];
   manager: boolean;
 }) {
   const router = useRouter(),
@@ -113,7 +113,7 @@ export function BundleSchedule({
               }}
               className={
                 "bundle-schedule-card grid content-start gap-3 rounded-lg border bg-[#090807] p-4 " +
-                (currentId === b.id
+                (currentIds.includes(b.id)
                   ? "border-orange-500"
                   : "border-[#3A3028]") +
                 (dragged === b.id ? " opacity-50" : "")
@@ -134,7 +134,7 @@ export function BundleSchedule({
                       .length
                   }{" "}
                   / {b.expected_count} complete
-                  {currentId === b.id && (
+                  {currentIds.includes(b.id) && (
                     <span className="block text-[#f97316]">
                       On this line now
                     </span>

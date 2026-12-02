@@ -28,6 +28,7 @@ export default async function YardPage({
     lineList.find((l) => l.id === profile.production_line_id)?.id ??
     lineList[0]?.id ??
     "";
+  const stationFilter = lineList.some((line) => line.id === searchParams.line) ? activeLine : "all";
   const activeProject = projectList.some((p) => p.id === searchParams.project)
     ? searchParams.project!
     : "all";
@@ -49,14 +50,15 @@ export default async function YardPage({
   if (activeProject !== "all") {
     bundleQuery = bundleQuery.eq("project_id", activeProject);
   }
-  const [{ data: bundles, error }, { data: heads, error: headError }] =
+  const [{ data: bundles, error }, { data: heads, error: headError }, stationResult] =
     await Promise.all([
       bundleQuery,
       activeLine ? headQuery : Promise.resolve({ data: [], error: null }),
+      supabase.from("active_station_bundles").select("operator_id, production_line_id, bundle_id, profiles(full_name)"),
     ]);
   return (
     <AppShell profile={profile}>
-      {error || headError ? (
+      {error || headError || stationResult.error ? (
         <p
           role="alert"
           className="rounded border border-orange-500 p-5 text-ink"
@@ -66,14 +68,18 @@ export default async function YardPage({
         </p>
       ) : (
         <BundleYard
-          key={activeLine + "|" + activeProject}
+          key={stationFilter + "|" + activeProject}
           bundles={(bundles ?? []) as BundleDrawing[]}
           lines={lineList}
           projects={projectList.map((p) => ({
             id: p.id,
             name: p.code + " — " + p.name,
           }))}
-          activeLine={activeLine}
+          stationFilter={stationFilter}
+          stations={(stationResult.data ?? []).map(({ profiles, ...station }) => ({
+            ...station,
+            name: (Array.isArray(profiles) ? profiles[0] : profiles)?.full_name ?? "Shop line",
+          }))}
           activeProject={activeProject}
           head={
             (Array.isArray(heads)

@@ -17,6 +17,7 @@ import { ZoomableDrawing } from "@/components/ZoomableDrawing";
 import { createClient } from "@/lib/supabase-browser";
 import { wallBundle, type ProductionQueueWall } from "@/lib/production-queue";
 import type { ProductionLine, Profile, Project } from "@/lib/types";
+import type { StationBundle } from "@/lib/active-stations";
 
 type JoinedPage =
   | { page_number: number; image_url: string }
@@ -68,6 +69,7 @@ export function ShopQueue({
   activeLineId,
   activeProjectId,
   walls,
+  stations,
   lastCompletedWall,
 }: {
   profile: Profile;
@@ -76,6 +78,7 @@ export function ShopQueue({
   activeLineId: string;
   activeProjectId: string;
   walls: QueueWall[];
+  stations: StationBundle[];
   lastCompletedWall: QueueWall | null;
 }) {
   const router = useRouter();
@@ -96,13 +99,20 @@ export function ShopQueue({
   const [bundleError, setBundleError] = useState("");
   const switchingBundle = savingBundle || refreshingBundle;
   const canSelectBundle = profile.role !== "shop_user" || profile.can_operate_both_lines || profile.production_line_id === activeLineId;
+  const myStation = stations.find((station) => station.operator_id === profile.id);
+  const claimedWall = myStation?.production_line_id === activeLineId
+    ? walls.find((wall) => wallBundle(wall)?.id === myStation.bundle_id)
+    : undefined;
+  const occupied = new Set(stations.filter((station) =>
+    station.operator_id !== profile.id && station.production_line_id === activeLineId
+  ).map((station) => station.bundle_id));
   const levelOptions = Array.from(new Map(walls.map((wall) => [
     JSON.stringify([wall.project_id, wall.level]), wall,
   ])).entries());
   const selectedLevel = selection && levelOptions.find(([, wall]) =>
     wall.project_id === selection.project && wall.level === selection.level
   )?.[0];
-  const levelKey = selectedLevel || levelOptions[0]?.[0];
+  const levelKey = selectedLevel || (claimedWall && JSON.stringify([claimedWall.project_id, claimedWall.level])) || levelOptions[0]?.[0];
   const levelWalls = walls.filter((wall) =>
     JSON.stringify([wall.project_id, wall.level]) === levelKey
   );
@@ -112,26 +122,37 @@ export function ShopQueue({
   })).values());
   const activeBundle = selectedLevel && selection?.unbundled && levelWalls.some((wall) => !wallBundle(wall))
     ? null
-    : levelWalls[0] && wallBundle(levelWalls[0]);
+    : (claimedWall && levelWalls.includes(claimedWall) ? wallBundle(claimedWall) : levelWalls[0] && wallBundle(levelWalls[0]));
   const queue = levelWalls.filter((wall) => wallBundle(wall)?.id === activeBundle?.id);
   const activeWall = queue[0] ?? null;
+  const mustChooseBundle = Boolean(profile.can_operate_both_lines && activeBundle && (!claimedWall || activeBundle.id !== myStation?.bundle_id));
   const nextWalls = queue.slice(1, 6);
   const activeProject = projects.find(
     (project) => project.id === activeProjectId,
   );
 
-  async function selectBundle(bundleId: string) {
+  async function selectBundle(bundleId: string | null) {
     if (switchingBundle || !canSelectBundle) return;
     setSavingBundle(true);
     setBundleError("");
     try {
-      const { error } = await createClient().from("active_production_bundles").upsert(
-        { production_line_id: activeLineId, bundle_id: bundleId },
-        { onConflict: "production_line_id" },
-      );
+      const supabase = createClient();
+      const choice = { production_line_id: activeLineId, bundle_id: bundleId };
+      const { error } = bundleId === null
+        ? await supabase.from("active_station_bundles").delete().eq("operator_id", profile.id)
+        : profile.can_operate_both_lines
+          ? await supabase.from("active_station_bundles").upsert({ ...choice, operator_id: profile.id }, { onConflict: "operator_id" })
+          : await supabase.from("active_production_bundles").upsert(choice, { onConflict: "production_line_id" });
+      if (error?.code === "23505") {
+        setBundleError("The other line is already working on this bundle in this queue.");
+        router.refresh();
+        return;
+      }
       if (error) throw error;
       startBundleRefresh(() => {
-        setSelection(null);
+        setSelection(bundleId === null && activeWall
+          ? { project: activeWall.project_id, level: activeWall.level, unbundled: true }
+          : null);
         router.refresh();
       });
     } catch {
@@ -250,18 +271,20 @@ export function ShopQueue({
                   <button
                     key={bundle.id}
                     type="button"
-                    disabled={switchingBundle || !canSelectBundle}
-                    aria-pressed={bundle.id === activeBundle?.id}
-                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black disabled:opacity-60 ${bundle.id === activeBundle?.id ? "bg-ink text-white" : "bg-white text-ink"}`}
+                    disabled={switchingBundle || !canSelectBundle || occupied.has(bundle.id)}
+                    aria-pressed={!mustChooseBundle && bundle.id === activeBundle?.id}
+                    className={`touch-target rounded-md border px-5 py-3 text-xl font-black disabled:opacity-60 ${!mustChooseBundle && bundle.id === activeBundle?.id ? "bg-ink text-white" : "bg-white text-ink"}`}
                     onClick={() => void selectBundle(bundle.id)}
                   >
-                    {bundle.bundle_id}
+                    {bundle.bundle_id}{occupied.has(bundle.id) ? " (in use)" : ""}
                   </button>
                 ))}
                 {levelWalls.some((wall) => !wallBundle(wall)) && (
                   <button type="button" aria-pressed={!activeBundle} disabled={switchingBundle}
                     className={`touch-target rounded-md border px-5 py-3 text-xl font-black ${!activeBundle ? "bg-ink text-white" : "bg-white text-ink"}`}
-                    onClick={() => setSelection({ project: activeWall.project_id, level: activeWall.level, unbundled: true })}
+                    onClick={() => profile.can_operate_both_lines
+                      ? void selectBundle(null)
+                      : setSelection({ project: activeWall.project_id, level: activeWall.level, unbundled: true })}
                   >
                     Unbundled
                   </button>
@@ -271,7 +294,9 @@ export function ShopQueue({
             {bundles.length > 0 && !canSelectBundle ? <p className="font-bold text-steel">Switch bundles from your assigned production line.</p> : null}
             {bundleError ? <p role="alert" className="font-bold text-red-700">{bundleError}</p> : null}
           </section>
-          {switchingBundle ? <p role="status" className="p-4 text-xl font-bold">Switching bundle...</p> : <ActiveWall
+          {switchingBundle ? <p role="status" className="p-4 text-xl font-bold">Switching bundle...</p> : mustChooseBundle ? (
+            <p className="p-4 text-xl font-bold">Choose a bundle above for {profile.full_name}.</p>
+          ) : <ActiveWall
             key={activeWall.id}
             wall={activeWall}
             profile={profile}
@@ -280,7 +305,7 @@ export function ShopQueue({
             lastCompletedWall={lastCompletedWall}
             onBundleDeferred={() => setSelection(null)}
           />}
-          {nextWalls.length ? (
+          {nextWalls.length && !mustChooseBundle && !switchingBundle ? (
             <section className="rounded-md bg-white p-5 shadow-touch">
               <h2 className="text-2xl font-black text-ink">Coming up next</h2>
               <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-5">

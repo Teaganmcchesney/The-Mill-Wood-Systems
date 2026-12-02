@@ -18,7 +18,11 @@ export async function getSessionWithProfile() {
   return {
     user,
     profile: profile
-      ? { ...profile, role: profile.role === "shop_user" && user.app_metadata?.app_access === "assembly" ? "assembly" : profile.role } as Profile
+      ? {
+          ...profile,
+          role: profile.role === "shop_user" && user.app_metadata?.app_access === "assembly" ? "assembly" : profile.role,
+          can_operate_both_lines: profile.role === "shop_user" && user.app_metadata?.app_access === "line_operator",
+        } as Profile
       : null,
   };
 }

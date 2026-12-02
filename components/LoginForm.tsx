@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 
 export function LoginForm() {
-  const [email, setEmail] = useState("shop1@example.com");
-  const [password, setPassword] = useState("password123");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,6 +20,10 @@ export function LoginForm() {
         event.preventDefault();
         setBusy(true);
         setError("");
+        const username = login.trim().toLowerCase();
+        const email = username === "line1" || username === "line2"
+          ? username + "@themillwoodsystems.com"
+          : login.trim();
         const supabase = createClient();
         const { data, error: signInError } =
           await supabase.auth.signInWithPassword({ email, password });
@@ -50,13 +54,17 @@ export function LoginForm() {
       }}
     >
       <label className="grid gap-2 text-lg font-bold text-ink">
-        Email
+        Username or email
         <input
           className="touch-target rounded-md border border-slate-300 px-4 text-xl"
-          value={email}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          value={login}
           onChange={(event) => {
             setDirty(true);
-            setEmail(event.target.value);
+            setLogin(event.target.value);
           }}
         />
       </label>
@@ -65,6 +73,8 @@ export function LoginForm() {
         <input
           className="touch-target rounded-md border border-slate-300 px-4 text-xl"
           type="password"
+          autoComplete="current-password"
+          required
           value={password}
           onChange={(event) => {
             setDirty(true);

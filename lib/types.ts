@@ -6,6 +6,7 @@ export type Profile = {
   full_name: string;
   role: Role;
   production_line_id: string | null;
+  can_operate_both_lines?: boolean;
 };
 
 export type ProductionLine = {

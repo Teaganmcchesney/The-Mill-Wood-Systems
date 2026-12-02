@@ -222,6 +222,37 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
       select set_config('app.user','${id(100)}',false);set role authenticated;`);
     await db.query("select move_production_bundle($1,null)", [id(6)]);
     assert.notEqual((await pages(id(9001)))[0], 60);
+
+    await db.exec(`reset role;
+      alter table profiles add column role text not null default 'shop_user';
+      alter table wall_panels add column wall_id text, add column wall_type text, add column lineal_feet numeric;
+      alter table wall_panels enable row level security;
+      create policy "read walls" on wall_panels for select to authenticated using (true);
+      create policy "shop can mark assigned walls" on wall_panels for update to authenticated using (false);
+      create table completion_logs (
+        wall_panel_id uuid, wall_id text, wall_type text, lineal_feet numeric,
+        production_line_id uuid, completed_by uuid
+      );`);
+    await db.exec(readFileSync(new URL(
+      "../supabase/migrations/20261202164530_line_operator_logins.sql", import.meta.url,
+    ), "utf8"));
+
+    await db.exec(`select set_config('app.user','${id(101)}',false);set role authenticated;`);
+    const complete = (wall, operator) => db.query("select complete_wall_panel($1,$2)", [wall, operator]);
+    await assert.rejects(pick(id(9002), id(6)), /row-level security/i);
+    await assert.rejects(complete(id(61), id(101)), /production line you can operate/i);
+    await db.exec(`select set_config('app.jwt','{"app_metadata":{"app_access":"line_operator"}}',false);`);
+    await pick(id(9002), id(6));
+    assert.equal((await pages(id(9002)))[0], 61);
+    await assert.rejects(complete(id(61), id(100)), /signed-in user/i);
+    await complete(id(61), id(101));
+    assert.notEqual((await pages(id(9002)))[0], 61);
+    await db.exec(`select set_config('app.jwt','{"app_metadata":{"app_access":"assembly"}}',false);`);
+    await assert.rejects(complete(id(60), id(101)), /production line you can operate/i);
+    await db.exec("reset role");
+    assert.deepEqual((await db.query("select production_line_id, completed_by from completion_logs")).rows, [
+      { production_line_id: id(9002), completed_by: id(101) },
+    ]);
   } finally {
     await db.close();
   }

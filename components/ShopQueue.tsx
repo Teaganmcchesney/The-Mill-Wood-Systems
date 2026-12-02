@@ -95,7 +95,7 @@ export function ShopQueue({
   const [refreshingBundle, startBundleRefresh] = useTransition();
   const [bundleError, setBundleError] = useState("");
   const switchingBundle = savingBundle || refreshingBundle;
-  const canSelectBundle = profile.role !== "shop_user" || profile.production_line_id === activeLineId;
+  const canSelectBundle = profile.role !== "shop_user" || profile.can_operate_both_lines || profile.production_line_id === activeLineId;
   const levelOptions = Array.from(new Map(walls.map((wall) => [
     JSON.stringify([wall.project_id, wall.level]), wall,
   ])).entries());

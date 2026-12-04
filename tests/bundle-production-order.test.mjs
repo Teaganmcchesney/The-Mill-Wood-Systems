@@ -311,6 +311,26 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
     assert.notEqual(await db.query(
       "select current_station_shift() as id",
     ).then((result) => result.rows[0].id), null);
+
+    await db.exec(`reset role;
+      create table shift_manpower(
+        production_line_id uuid, shift_date date, shift_name text, crew_count integer, shift_hours numeric,
+        primary key (production_line_id, shift_date, shift_name)
+      );
+      grant select, insert, update on shift_manpower to authenticated;`);
+    await db.exec(readFileSync(new URL("../supabase/migrations/20261204193147_shared_shift_manpower.sql", import.meta.url), "utf8"));
+    await becomeOperator(id(101));
+    const save = (crew, count = null, hours = null) => db.query(
+      "select save_shop_manpower(shop_work_date(), 'Day', $1::jsonb, $2, $3)",
+      [JSON.stringify([{ production_line_id: id(9001), crew_count: crew, shift_hours: 8 }]), count, hours],
+    );
+    await save(4, 2, 8);
+    await save(5);
+    await assert.rejects(save(6, 101, 8), /check constraint/i);
+    assert.equal((await db.query("select crew_count from shared_shift_manpower")).rows[0].crew_count, 2);
+    assert.equal((await db.query("select crew_count from shift_manpower")).rows[0].crew_count, 5);
+    await db.exec(`select set_config('app.jwt','{"app_metadata":{"app_access":"assembly"}}',false);`);
+    await assert.rejects(save(4, 1, 8), /operations login/i);
   } finally {
     await db.close();
   }

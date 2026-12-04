@@ -14,6 +14,8 @@ import {
   YAxis
 } from "recharts";
 import type { ProductionLine, ShiftManpower } from "@/lib/types";
+import { allocateSharedLabor, laborKey, type LaborScope, type SharedShiftManpower } from "@/lib/shared-labor";
+import { mondayOfWeek } from "@/lib/shift-dates";
 
 const WALL_TYPES = ["Interior", "Blocked Interior", "Sheathed", "Blocked Sheathed"];
 const WALL_TYPE_COLORS: Record<string, string> = {
@@ -34,6 +36,7 @@ type Completion = {
   lineal_feet: number;
   production_line_id: string;
   completed_at: string;
+  station_shifts: { work_date: string; shift_name: string } | { work_date: string; shift_name: string }[] | null;
   production_lines: JoinedLine;
   wall_panels: JoinedWallPanel;
 };
@@ -50,23 +53,29 @@ export function DashboardCharts({
   completions,
   walls,
   lines,
-  shiftManpower
+  shiftManpower,
+  sharedManpower,
+  today
 }: {
   completions: Completion[];
   walls: WallSummary[];
   lines: ProductionLine[];
   shiftManpower: ShiftManpower[];
+  sharedManpower: SharedShiftManpower[];
+  today: string;
 }) {
   const [dateFilter, setDateFilter] = useState<DateFilter>("This Week");
   const [projectFilter, setProjectFilter] = useState("all");
-  const dateRange = useMemo(() => getDateRange(dateFilter), [dateFilter]);
+  const startDate = dateFilter === "Today" ? today : dateFilter === "This Week" ? mondayOfWeek(today) : today.slice(0, 7) + "-01";
+  const results = useMemo(() => completions.map((wall) => ({ ...wall, ...completionScope(wall) })), [completions]);
+  const sharedHours = useMemo(() => allocateSharedLabor(results, sharedManpower), [results, sharedManpower]);
   const filteredCompletions = useMemo(
-    () => completions.filter((item) => {
-      const inDateRange = withinRange(new Date(item.completed_at), dateRange.start, dateRange.end);
+    () => results.filter((item) => {
+      const inDateRange = item.date >= startDate && item.date <= today;
       const inProject = projectFilter === "all" || projectName(completionProject(item.wall_panels)).key === projectFilter;
       return inDateRange && inProject;
     }),
-    [completions, dateRange, projectFilter]
+    [results, startDate, today, projectFilter]
   );
   const projectOptions = useMemo(() => summarizeProjects(walls), [walls]);
   const filteredWalls = useMemo(
@@ -74,10 +83,9 @@ export function DashboardCharts({
     [walls, projectFilter]
   );
 
-  const today = new Date().toDateString();
-  const todayFeet = completions
+  const todayFeet = results
     .filter((item) => {
-      const isToday = new Date(item.completed_at).toDateString() === today;
+      const isToday = item.date === today;
       const inProject = projectFilter === "all" || projectName(completionProject(item.wall_panels)).key === projectFilter;
       return isToday && inProject;
     })
@@ -92,11 +100,11 @@ export function DashboardCharts({
   );
   const projectSummaries = summarizeProjects(filteredWalls);
   const laborRateMap = new Map<string, number>(
-    laborRateByWallType(filteredCompletions, shiftManpower, lines).map((item): [string, number] => [item.name, item.rate])
+    laborRateByWallType(filteredCompletions, shiftManpower, lines, sharedHours).map((item): [string, number] => [item.name, item.rate])
   );
   const wallTypeStatus = allWallTypeStatus(filteredWalls);
   const wallTypeKpis = wallTypeStatus.map((item) => ({ ...item, laborRate: laborRateMap.get(item.name) ?? 0 }));
-  const laborTrend = laborTrendByDate(filteredCompletions, shiftManpower, lines, dateRange);
+  const laborTrend = laborTrendByDate(filteredCompletions, shiftManpower, lines, sharedHours);
 
   return (
     <div className="grid gap-6">
@@ -333,60 +341,46 @@ function summarizeProjects(walls: WallSummary[]) {
   return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
 }
 
-function laborRateByWallType(completions: Completion[], shiftManpower: ShiftManpower[], lines: ProductionLine[]) {
-  const map = new Map<string, { feet: number; keys: Set<string> }>();
-  WALL_TYPES.forEach((wallType) => map.set(wallType, { feet: 0, keys: new Set<string>() }));
+type LaborCompletion = Completion & LaborScope;
+type SharedHours = ReturnType<typeof allocateSharedLabor>;
 
-  completions.forEach((completion) => {
-    const current = map.get(completion.wall_type) ?? { feet: 0, keys: new Set<string>() };
-    current.feet += Number(completion.lineal_feet);
-    current.keys.add(`${completion.production_line_id}|${completionDate(completion.completed_at)}`);
-    map.set(completion.wall_type, current);
+function laborRateByWallType(completions: LaborCompletion[], shiftManpower: ShiftManpower[], lines: ProductionLine[], sharedHours: SharedHours) {
+  const map = new Map<string, { feet: number; lineDays: Set<string>; scopes: Set<string> }>();
+  completions.forEach((wall) => {
+    const item = map.get(wall.wallType) ?? { feet: 0, lineDays: new Set<string>(), scopes: new Set<string>() };
+    item.feet += Number(wall.lineal_feet);
+    item.lineDays.add(wall.production_line_id + "|" + wall.date);
+    item.scopes.add(laborKey(wall.date, wall.shift));
+    map.set(wall.wallType, item);
   });
 
-  return Array.from(map, ([name, item]) => ({ name, rate: laborRateFor(item.feet, item.keys, shiftManpower, lines) }));
-}
-
-function laborTrendByDate(completions: Completion[], shiftManpower: ShiftManpower[], lines: ProductionLine[], range: DateRange) {
-  const map = new Map<string, Map<string, { feet: number; keys: Set<string> }>>();
-  completions
-    .filter((completion) => withinRange(new Date(completion.completed_at), range.start, range.end))
-    .forEach((completion) => {
-      const date = completionDate(completion.completed_at);
-      const dayMap = map.get(date) ?? new Map<string, { feet: number; keys: Set<string> }>();
-      const wallType = completion.wall_type;
-      const current = dayMap.get(wallType) ?? { feet: 0, keys: new Set<string>() };
-      current.feet += Number(completion.lineal_feet);
-      current.keys.add(`${completion.production_line_id}|${date}`);
-      dayMap.set(wallType, current);
-      map.set(date, dayMap);
+  return Array.from(map, ([name, item]) => {
+    let manHours = 0;
+    item.lineDays.forEach((key) => {
+      const [lineId, date] = key.split("|");
+      const shifts = shiftManpower.filter((shift) => shift.production_line_id === lineId && shift.shift_date === date);
+      manHours += shifts.length
+        ? shifts.reduce((sum, shift) => sum + Number(shift.crew_count) * Number(shift.shift_hours), 0)
+        : Number(lines.find((line) => line.id === lineId)?.crew_count ?? 0) * 8;
     });
-
-  return Array.from(map)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, dayMap]) => {
-      const point: TrendPoint = { date: shortDate(date) };
-      WALL_TYPES.forEach((wallType) => {
-        const item = dayMap.get(wallType);
-        point[wallType] = item ? laborRateFor(item.feet, item.keys, shiftManpower, lines) : 0;
-      });
-      return point;
-    });
-}
-
-function laborRateFor(feet: number, keys: Set<string>, shiftManpower: ShiftManpower[], lines: ProductionLine[]) {
-  let manHours = 0;
-  keys.forEach((key) => {
-    const [lineId, date] = key.split("|");
-    const shifts = shiftManpower.filter((shift) => shift.production_line_id === lineId && shift.shift_date === date);
-    if (shifts.length) {
-      manHours += shifts.reduce((sum, shift) => sum + Number(shift.crew_count) * Number(shift.shift_hours), 0);
-    } else {
-      const line = lines.find((value) => value.id === lineId);
-      manHours += Number(line?.crew_count ?? 0) * 8;
-    }
+    if (manHours > 0) item.scopes.forEach((key) => { manHours += sharedHours.get(key)?.get(name) ?? 0; });
+    return { name, rate: manHours > 0 ? Math.round((item.feet / manHours) * 100) / 100 : 0 };
   });
-  return manHours > 0 ? Math.round((feet / manHours) * 100) / 100 : 0;
+}
+
+function laborTrendByDate(completions: LaborCompletion[], shiftManpower: ShiftManpower[], lines: ProductionLine[], sharedHours: SharedHours) {
+  const byDate = new Map<string, LaborCompletion[]>();
+  completions.forEach((wall) => {
+    const day = byDate.get(wall.date) ?? [];
+    day.push(wall);
+    byDate.set(wall.date, day);
+  });
+  return Array.from(byDate).sort(([a], [b]) => a.localeCompare(b)).map(([date, walls]) => {
+    const point: TrendPoint = { date: shortDate(date) };
+    WALL_TYPES.forEach((type) => { point[type] = 0; });
+    laborRateByWallType(walls, shiftManpower, lines, sharedHours).forEach(({ name, rate }) => { point[name] = rate; });
+    return point;
+  });
 }
 
 function allWallTypeStatus(walls: WallSummary[]) {
@@ -434,36 +428,17 @@ function groupBy<T>(items: T[], getName: (item: T) => string) {
   return Array.from(map, ([name, linealFeet]) => ({ name, linealFeet }));
 }
 
-type DateRange = { start: Date; end: Date };
+const shopDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Edmonton", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
-function getDateRange(filter: DateFilter): DateRange {
-  const start = new Date();
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-
-  if (filter === "Today") {
-    start.setHours(0, 0, 0, 0);
-    return { start, end };
-  }
-
-  if (filter === "This Week") {
-    const day = start.getDay() || 7;
-    start.setDate(start.getDate() - day + 1);
-    start.setHours(0, 0, 0, 0);
-    return { start, end };
-  }
-
-  start.setDate(1);
-  start.setHours(0, 0, 0, 0);
-  return { start, end };
-}
-
-function withinRange(date: Date, start: Date, end: Date) {
-  return date >= start && date <= end;
-}
-
-function completionDate(value: string) {
-  return new Date(value).toISOString().slice(0, 10);
+function completionScope(wall: Completion): LaborScope {
+  const shift = Array.isArray(wall.station_shifts) ? wall.station_shifts[0] : wall.station_shifts;
+  return {
+    date: shift?.work_date ?? shopDayFormatter.format(new Date(wall.completed_at)),
+    shift: shift?.shift_name ?? null,
+    wallType: wall.wall_type,
+  };
 }
 
 function shortDate(value: string) {

@@ -36,20 +36,23 @@ export default async function ShiftHistoryPage({ searchParams }: {
 
   const earlierQuery = supabase.rpc("unshifted_completions", { p_from: from, p_through: to })
     .select("id, station_shift_id, wall_id, wall_type, lineal_feet, project_code, project_name");
-  const [shiftResult, wallResult, earlierResult] = await Promise.all([
+  const sharedQuery = supabase.from("shared_shift_manpower").select("*").gte("shift_date", from).lte("shift_date", to)
+    .order("shift_date").order("shift_name");
+  const [shiftResult, wallResult, earlierResult, shared] = await Promise.all([
     readPages((start, end) => shiftQuery.range(start, end)),
     readPages((start, end) => wallQuery.range(start, end)),
     readPages(async (start, end) => {
       const { data, error } = await earlierQuery.range(start, end);
       return { data: Array.isArray(data) ? data : null, error };
     }),
+    readPages((start, end) => sharedQuery.range(start, end)),
   ]);
   const shifts = (shiftResult ?? []).map(({ profiles, ...shift }) => ({
     ...shift,
     station: (Array.isArray(profiles) ? profiles[0] : profiles)?.full_name ?? "Shop line",
   })) as ShiftRecord[];
   const completions = (wallResult ?? []) as ShiftCompletion[];
-  const unavailable = shiftResult === null || wallResult === null;
+  const unavailable = shiftResult === null || wallResult === null || shared === null;
   const earlier = ((earlierResult ?? []) as ShiftCompletion[]).filter((wall) => matchesProject(wall, project));
   const earlierFeet = earlier.reduce((sum, wall) => sum + Number(wall.lineal_feet), 0);
 
@@ -68,7 +71,7 @@ export default async function ShiftHistoryPage({ searchParams }: {
           <Link href="/dashboard/shifts" className="touch-target inline-flex items-center px-3 font-bold underline">Yesterday</Link>
         </form>
         {unavailable ? <p role="alert">Shift history could not load. Refresh to try again.</p> : shiftNames.map((name) => {
-          const report = summarizeShift(shifts.filter((shift) => shift.shift_name === name), completions, project);
+          const report = summarizeShift(shifts.filter((shift) => shift.shift_name === name), completions, project, shared ?? []);
           const rate = report.laborHours && report.laborHours > 0 ? report.feet / report.laborHours : null;
           return (
             <section key={name} className="grid gap-4 border-t border-slate-300 py-4">
@@ -76,6 +79,9 @@ export default async function ShiftHistoryPage({ searchParams }: {
                 <h2 className="text-2xl font-black">{name} shift</h2>
                 <p className="text-lg font-bold">{report.feet.toFixed(1)} LF / {report.count} walls / {rate === null ? "KPI unavailable" : rate.toFixed(2) + " LF per man-hour"}</p>
               </div>
+              {report.sharedHours > 0 && <p className="text-steel">
+                {report.splitUnknown ? "Shared labor covers more than one project." : `${report.sharedHours.toFixed(1)} shared man-hours`}
+              </p>}
               {!report.rows.length ? <p className="text-steel">No recorded shifts for these filters.</p> : (
                 <>
                   <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -87,7 +93,7 @@ export default async function ShiftHistoryPage({ searchParams }: {
                     <div key={shift.id} className="grid gap-3 rounded-md border border-slate-200 bg-white p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-lg font-black">{shift.work_date} / {shift.station}</p>
-                        <p className="font-bold">{feet.toFixed(1)} LF / {laborHours ? (feet / laborHours).toFixed(2) + " LF per man-hour" : sharedLabor ? "Labor shared across projects" : "Crew hours unavailable"}</p>
+                        <p className="font-bold">{feet.toFixed(1)} LF / {laborHours ? (feet / laborHours).toFixed(2) + " LF per direct man-hour" : sharedLabor ? "Labor shared across projects" : "Crew hours unavailable"}</p>
                       </div>
                       {manager && <StationShiftLabor shiftId={shift.id} crewCount={shift.crew_count} hours={shift.shift_hours} />}
                       {walls.length > 0 && (

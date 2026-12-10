@@ -101,13 +101,34 @@ export function BundleOutline({
         {failure?.key === sourceKey && (
           <>
             <p className="text-lg text-steel">{failure.message}</p>
-            <div className="flex justify-center gap-3">
+            {bundle.image_url && (
+              <figure className="mx-auto w-full max-w-5xl">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={bundle.image_url}
+                  alt={"Original bundle report for " + bundle.bundle_id}
+                  className="mx-auto max-h-[60vh] w-full object-contain"
+                />
+                <figcaption className="mt-2 text-sm text-steel">
+                  Original bundle report. Live wall highlights are unavailable.
+                </figcaption>
+              </figure>
+            )}
+            <div className="flex flex-wrap justify-center gap-3">
               <button
                 onClick={() => setRetry((v) => v + 1)}
                 className="touch-target rounded border border-orange-500 px-4"
               >
                 Retry
               </button>
+              <a
+                className="touch-target inline-flex items-center underline"
+                href={bundle.bundle_pdf_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open bundle PDF
+              </a>
               <Link
                 className="touch-target inline-flex items-center underline"
                 href="/yard/setup"

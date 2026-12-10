@@ -103,20 +103,18 @@ export async function autoTraceBundle(
         const page = await source.pdf.getPage(n),
           viewport = page.getViewport({ scale: 1 }),
           pdfjs = await loadPdfJs();
-        const outlines = extractWallRectangles(
-          await page.getOperatorList(),
-          pdfjs.OPS,
-          viewport,
-        );
+        const operators = await page.getOperatorList();
+        let outlines = extractWallRectangles(operators, pdfjs.OPS, viewport);
         page.cleanup();
         let matched = traceMatchesProduction(outlines, feet, viewport.width);
+        let alternatives: number[] | undefined;
         if (
           !matched &&
           production?.url &&
           production.wallIds.length === feet.length
         ) {
           const dimensions = await sourceHeights(production.url);
-          const alternatives = production.wallIds.map(
+          alternatives = production.wallIds.map(
             (id) =>
               dimensions.get(bundleId.toUpperCase() + "|" + id.toUpperCase()) ??
               0,
@@ -127,6 +125,13 @@ export async function autoTraceBundle(
             viewport.width,
             alternatives,
           );
+        }
+        if (!matched) {
+          const expanded = extractWallRectangles(operators, pdfjs.OPS, viewport, true);
+          if (traceMatchesProduction(expanded, feet, viewport.width, alternatives)) {
+            outlines = expanded;
+            matched = true;
+          }
         }
         if (!matched)
           throw Error(

@@ -60,6 +60,16 @@ test("traces the closed wood-body vector without retaining PDF sheet details", (
   list.argsArray[1] = [0, 0, 0];
   assert.equal(extractWallRectangles(list, ops, viewport).length, 0);
 });
+test("a wide report layout can match outside the default tracing area", () => {
+  const list = drawing();
+  list.argsArray[2][1] = [70, 100, 930, 100, 930, 111, 70, 111];
+  assert.equal(extractWallRectangles(list, ops, viewport).length, 0);
+  const outlines = extractWallRectangles(list, ops, viewport, true);
+  assert.equal(outlines.length, 1);
+  assert.equal(traceMatchesProduction(outlines, [12], viewport.width), true);
+  assert.equal(traceMatchesProduction(outlines, [12, 8], viewport.width), false);
+});
+
 test("rejects thin sheathing strips and mismatched production identities", () => {
   const list = drawing();
   list.argsArray[2][1] = [70, 100, 520, 100, 520, 101, 70, 101];

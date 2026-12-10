@@ -23,6 +23,7 @@ export function extractWallRectangles(
   list: { fnArray: ArrayLike<number>; argsArray: unknown[] },
   ops: Record<string, number>,
   viewport: Viewport,
+  searchFullPage = false,
 ): Point[][] {
   let matrix: Matrix = [...identity],
     color: number[] = [0, 0, 0],
@@ -119,11 +120,12 @@ export function extractWallRectangles(
           bottom = Math.max(...points.map((p) => p.y));
         if (
           left >= 0 &&
-          right < 0.65 &&
-          top > 0.35 &&
+          (searchFullPage
+            ? right <= 1 && top >= 0 && bottom <= 1
+            : right < 0.65 && top > 0.35) &&
           (right - left) * viewport.width > 2 &&
           (bottom - top) * viewport.height > 3 &&
-          (bottom - top) * viewport.height < 60
+          (bottom - top) * viewport.height < (searchFullPage ? 200 : 60)
         ) {
           pending.push([
             { x: left, y: top },

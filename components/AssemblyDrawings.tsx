@@ -82,12 +82,12 @@ export function AssemblyDrawings({ choices, selectedId, drawing, material, mater
         </button>
       </div>
       <div className="grid min-w-0 gap-3" key={selectedId}>
-        <ZoomableDrawing imageUrl={drawing} alt={selected.label + " wall drawing"}
+        <ZoomableDrawing scrollAndPan imageUrl={drawing} alt={selected.label + " wall drawing"}
           noteText={note?.note_text} markupData={note?.markup_data} className="min-h-[78dvh] bg-white" />
         {material ? (
           <section aria-label="Material list" className="grid gap-2">
             <h2 className="text-xl font-black text-ink">Material list</h2>
-            <ZoomableDrawing imageUrl={material} alt={selected.label + " material list"} className="min-h-[78dvh] bg-white" />
+            <ZoomableDrawing scrollAndPan imageUrl={material} alt={selected.label + " material list"} className="min-h-[78dvh] bg-white" />
           </section>
         ) : (
           <p className="p-2 font-bold text-steel">

@@ -331,6 +331,36 @@ test("B6 moves as a whole ahead of B1 on both lines; immutable bottom-to-top ord
     assert.equal((await db.query("select crew_count from shift_manpower")).rows[0].crew_count, 5);
     await db.exec(`select set_config('app.jwt','{"app_metadata":{"app_access":"assembly"}}',false);`);
     await assert.rejects(save(4, 1, 8), /operations login/i);
+
+    await db.exec(`reset role;
+      alter table production_lines add column name text;
+      update production_lines set name = case when id = '${id(9001)}' then 'Sheathed' else 'Interior' end;
+      update wall_panels set status = 'queued', production_line_id = '${id(9002)}' where id = '${id(62)}';
+      insert into bundles(id,bundle_id) values ('${id(8)}','B8');
+      insert into wall_panels(id,sort_order,status,production_line_id,page,wall_type) values
+        ('${id(81)}',810,'queued','${id(9001)}',81,'Sheathed'),
+        ('${id(82)}',820,'queued','${id(9002)}',82,'Interior'),
+        ('${id(83)}',830,'complete','${id(9002)}',83,'Interior');
+      insert into bundle_panels values ('${id(8)}','${id(81)}'), ('${id(8)}','${id(82)}'), ('${id(8)}','${id(83)}');`);
+    await db.exec(readFileSync(new URL("../supabase/migrations/20261216214518_exterior_mixed_bundles.sql", import.meta.url), "utf8"));
+    assert.ok((await pages(id(9001))).includes(62));
+    await becomeOperator(id(101));
+    await db.query("update active_station_bundles set production_line_id=$1,bundle_id=$2 where operator_id=$3",
+      [id(9002), id(8), id(101)]);
+    assert.ok((await pages(id(9002))).includes(82));
+    await becomeOperator(id(102));
+    await assert.rejects(choose(id(102), id(8)), /Interior crew is already working/i);
+    await becomeOperator(id(101));
+    await db.query("delete from active_station_bundles where operator_id=$1", [id(101)]);
+    await becomeOperator(id(102));
+    await choose(id(102), id(8));
+    assert.deepEqual((await pages(id(9001))).filter((page) => page >= 81 && page <= 83), [81, 82]);
+    assert.equal((await pages(id(9002))).includes(82), false);
+    await complete(id(82), id(102));
+    await db.exec("reset role");
+    assert.deepEqual((await db.query("select wall_type, production_line_id from completion_logs where wall_panel_id=$1", [id(82)])).rows,
+      [{ wall_type: "Interior", production_line_id: id(9001) }]);
+    assert.equal((await db.query("select production_line_id from wall_panels where id=$1", [id(83)])).rows[0].production_line_id, id(9002));
   } finally {
     await db.close();
   }

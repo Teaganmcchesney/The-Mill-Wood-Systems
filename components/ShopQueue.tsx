@@ -150,6 +150,11 @@ export function ShopQueue({
         router.refresh();
         return;
       }
+      if (error?.code === "PWB01") {
+        setBundleError(error.message);
+        router.refresh();
+        return;
+      }
       if (error) throw error;
       startBundleRefresh(() => {
         setSelection(bundleId === null && activeWall

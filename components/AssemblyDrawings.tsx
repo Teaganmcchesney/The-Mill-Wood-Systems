@@ -143,7 +143,9 @@ function DrawingCompletion({ wall, reviewerId, pending }: {
       setOpen(false);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not confirm completion. Refresh and try again.");
+      setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string"
+        ? cause.message
+        : "Could not confirm completion. Refresh and try again.");
     } finally {
       setBusy(false);
     }

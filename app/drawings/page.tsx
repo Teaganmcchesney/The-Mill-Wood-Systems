@@ -10,9 +10,11 @@ function first<T>(value: T | T[] | null) {
 }
 
 export default async function DrawingsPage({ searchParams }: { searchParams: { wall?: string } }) {
-  const { profile } = await getSessionWithProfile();
+  const { user, profile } = await getSessionWithProfile();
   if (!profile) redirect("/login");
   if (profile.role === "shop_user" && !profile.can_operate_both_lines) redirect("/shop");
+  const canReview = profile.role === "admin" || profile.role === "supervisor"
+    || (profile.can_operate_both_lines && user?.email?.toLowerCase() === "line1@themillwoodsystems.com");
 
   const supabase = createClient();
   const query = supabase.from("wall_panels")
@@ -74,7 +76,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: { w
       {unavailable ? <p role="alert">Drawings could not load. Refresh to try again.</p> : (
         <AssemblyDrawings
           choices={choices}
-          reviewerId={profile.role === "admin" || profile.role === "supervisor" ? profile.id : undefined}
+          reviewerId={canReview ? profile.id : undefined}
           selectedId={selectedId}
           drawing={drawing?.image_url}
           material={material?.image_url}

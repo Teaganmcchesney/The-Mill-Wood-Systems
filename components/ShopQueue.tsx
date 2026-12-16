@@ -592,7 +592,7 @@ function ActiveWall({
   );
 }
 
-function QaqcModal({
+export function QaqcModal({
   wallLabel,
   pageLabel,
   busy,

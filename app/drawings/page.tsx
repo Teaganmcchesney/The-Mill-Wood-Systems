@@ -16,7 +16,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: { w
 
   const supabase = createClient();
   const query = supabase.from("wall_panels")
-    .select("id, wall_id, project_id, level, projects(code, name)")
+    .select("id, wall_id, status, project_id, level, projects(code, name)")
     .not("pdf_page_id", "is", null)
     .order("project_id").order("level").order("sort_order").order("id");
   const choices = [];
@@ -31,6 +31,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: { w
     choices.push(...data.map((wall) => ({
       id: wall.id,
       label: wall.wall_id,
+      complete: wall.status === "complete",
       projectId: wall.project_id,
       projectLabel: [first(wall.projects)?.code, first(wall.projects)?.name].filter(Boolean).join(" / "),
       level: wall.level,
@@ -73,6 +74,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: { w
       {unavailable ? <p role="alert">Drawings could not load. Refresh to try again.</p> : (
         <AssemblyDrawings
           choices={choices}
+          reviewerId={profile.role === "admin" || profile.role === "supervisor" ? profile.id : undefined}
           selectedId={selectedId}
           drawing={drawing?.image_url}
           material={material?.image_url}

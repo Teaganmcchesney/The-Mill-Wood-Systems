@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { QaqcModal } from "@/components/ShopQueue";
+import { createClient } from "@/lib/supabase-browser";
 import { Maximize, Minimize } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ZoomableDrawing } from "@/components/ZoomableDrawing";
@@ -8,12 +10,14 @@ import { ZoomableDrawing } from "@/components/ZoomableDrawing";
 type WallChoice = {
   id: string;
   label: string;
+  complete: boolean;
   projectId: string;
   projectLabel: string;
   level: string;
 };
 
-export function AssemblyDrawings({ choices, selectedId, drawing, material, materialUnavailable, note }: {
+export function AssemblyDrawings({ reviewerId, choices, selectedId, drawing, material, materialUnavailable, note }: {
+  reviewerId?: string;
   choices: WallChoice[];
   selectedId: string;
   drawing?: string;
@@ -71,9 +75,12 @@ export function AssemblyDrawings({ choices, selectedId, drawing, material, mater
           Wall
           <select className={selectStyle} value={selectedId} disabled={pending}
             onChange={(event) => choose(event.target.value)}>
-            {walls.map((wall) => <option key={wall.id} value={wall.id}>{wall.label}</option>)}
+            {walls.map((wall) => <option key={wall.id} value={wall.id}>{wall.complete ? "✓ " : ""}{wall.label}</option>)}
           </select>
         </label>
+        {reviewerId && (
+          <DrawingCompletion key={selected.id} wall={selected} reviewerId={reviewerId} pending={pending} />
+        )}
         <button type="button" aria-label={full ? "Exit full screen" : "Full screen"} aria-pressed={full}
           title={full ? "Exit full screen" : "Full screen"}
           className="touch-target grid w-12 place-items-center rounded-md bg-ink text-white"
@@ -96,5 +103,71 @@ export function AssemblyDrawings({ choices, selectedId, drawing, material, mater
         )}
       </div>
     </section>
+  );
+}
+
+function DrawingCompletion({ wall, reviewerId, pending }: {
+  wall: WallChoice;
+  reviewerId: string;
+  pending: boolean;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  async function finish(checks: Record<string, boolean>) {
+    if (busy || pending || saved || wall.complete) return;
+    setBusy(true);
+    setError("");
+    try {
+      const client = createClient();
+      const current = await client.from("wall_panels").select("status").eq("id", wall.id).single();
+      if (current.error) throw current.error;
+      if (current.data.status !== "complete") {
+        const qa = await client.from("wall_qaqc_checks").upsert({
+          wall_panel_id: wall.id,
+          checklist: checks,
+          checked_by: reviewerId,
+          checked_at: new Date().toISOString(),
+        }, { onConflict: "wall_panel_id", ignoreDuplicates: true });
+        if (qa.error) throw qa.error;
+        const result = await client.rpc("complete_wall_panel", {
+          p_wall_panel_id: wall.id,
+          p_completed_by: reviewerId,
+        });
+        if (result.error) throw result.error;
+      }
+      setSaved(true);
+      setOpen(false);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not confirm completion. Refresh and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (wall.complete || saved) return (
+    <span role="status" className="touch-target flex items-center rounded-md bg-green-100 px-4 font-bold text-green-900">
+      ✓ {wall.label} complete
+    </span>
+  );
+
+  return (
+    <>
+      <button type="button" disabled={pending || busy}
+        className="touch-target rounded-md bg-green-800 px-4 font-bold text-white disabled:opacity-50"
+        onClick={() => { setError(""); setOpen(true); }}>
+        Mark complete
+      </button>
+      {open && (
+        <QaqcModal wallLabel={wall.label}
+          pageLabel={wall.projectLabel + " / " + wall.level + " · Counts toward today’s production"}
+          busy={busy || pending} error={error}
+          onClose={() => setOpen(false)} onComplete={finish} />
+      )}
+    </>
   );
 }
